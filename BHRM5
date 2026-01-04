@@ -1,0 +1,198 @@
+local ppl = game:GetService("Players")
+local run = game:GetService("RunService")
+local input = game:GetService("UserInputService")
+local ws = game:GetService("Workspace")
+local gui = game:GetService("StarterGui")
+
+local me = ppl.LocalPlayer
+local cam = ws.CurrentCamera
+
+local onOff = false
+local stuff = {}
+local scanned = {}
+
+local toggleKey = Enum.KeyCode.RightBracket
+local panicKey = Enum.KeyCode.F8
+local scanDelay = 0.5
+
+local distLims = {
+    near = 150,
+    med = 400,
+    far = 800
+}
+
+local minSize = Vector2.new(50, 20)
+local maxSize = Vector2.new(180, 70)
+
+pcall(function()
+    gui:SetCore("SendNotification", {
+        Title = "SugmaHacks BHRM5",
+        Text = "Loaded ']' to toggle.",
+        Duration = 4
+    })
+end)
+
+local function nuke()
+    for _, d in pairs(stuff) do
+        if d.hl then d.hl:Destroy() end
+        if d.bb then d.bb:Destroy() end
+    end
+    table.clear(stuff)
+    table.clear(scanned)
+end
+
+local function colDist(d)
+    if d <= distLims.near then
+        return Color3.fromRGB(0, 255, 0)
+    elseif d <= distLims.med then
+        return Color3.fromRGB(255, 255, 0)
+    elseif d <= distLims.far then
+        return Color3.fromRGB(255, 0, 0)
+    else
+        return Color3.fromRGB(150, 150, 150)
+    end
+end
+
+local function visible(head)
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Blacklist
+    rp.FilterDescendantsInstances = {me.Character}
+
+    local dir = (head.Position - cam.CFrame.Position)
+    local r = ws:Raycast(cam.CFrame.Position, dir, rp)
+    return r and r.Instance and r.Instance:IsDescendantOf(head.Parent)
+end
+
+local function dead(mdl)
+    return mdl:FindFirstChildWhichIsA("BallSocketConstraint", true) ~= nil
+end
+
+local function makeESP(mdl)
+    if stuff[mdl] then return end
+    if not mdl:IsA("Model") then return end
+    if dead(mdl) then return end
+
+    local root = mdl:FindFirstChild("Root")
+    local head = mdl:FindFirstChild("Head")
+    if not root or not head then return end
+
+    local hl = Instance.new("Highlight")
+    hl.FillTransparency = 0.6
+    hl.OutlineTransparency = 0
+    hl.Adornee = mdl
+    hl.Parent = mdl
+
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.new(0, maxSize.X, 0, maxSize.Y)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 0.5, 0)
+    bb.AlwaysOnTop = true
+    bb.Adornee = Root
+    bb.Parent = mdl
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.fromScale(0.5, 0.5)
+    lbl.Position = UDim2.fromScale(0.15, 0.15)
+    lbl.BackgroundTransparency = 1
+    lbl.TextStrokeTransparency = 0
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.SourceSansBold
+    lbl.TextColor3 = Color3.new(1, 1, 1)
+    lbl.TextWrapped = true
+    lbl.Parent = bb
+
+    stuff[mdl] = {
+        hl = hl,
+        bb = bb,
+        lbl = lbl,
+        root = root,
+        head = head
+    }
+
+    scanned[mdl] = true
+end
+
+local function scan()
+    for _, obj in ipairs(ws:GetDescendants()) do
+        if obj:IsA("Model") and obj.Name == "Male" and not scanned[obj] then
+            makeESP(obj)
+        end
+    end
+end
+
+run.RenderStepped:Connect(function()
+    if not onOff then return end
+
+    local cp = cam.CFrame.Position
+
+    for mdl, d in pairs(stuff) do
+        if not mdl.Parent or dead(mdl) then
+            if d.hl then d.hl:Destroy() end
+            if d.bb then d.bb:Destroy() end
+            stuff[mdl] = nil
+            scanned[mdl] = nil
+        else
+            local dist = (cp - d.root.Position).Magnitude
+
+            local t
+            if dist <= distLims.near then
+                t = dist / distLims.near
+                col = Color3.fromRGB(0, 255, 0):Lerp(Color3.fromRGB(255, 255, 0), t)
+            elseif dist <= distLims.med then
+                t = (dist - distLims.near) / (distLims.med - distLims.near)
+                col = Color3.fromRGB(255, 255, 0):Lerp(Color3.fromRGB(255, 0, 0), t)
+            elseif dist <= distLims.far then
+                t = (dist - distLims.med) / (distLims.far - distLims.med)
+                col = Color3.fromRGB(255, 0, 0):Lerp(Color3.fromRGB(150, 150, 150), t)
+            else
+                col = Color3.fromRGB(150, 150, 150)
+            end
+
+            local vis = visible(d.head)
+            if not vis then
+                col = col:Lerp(Color3.fromRGB(100, 100, 100), 0.5)
+            end
+
+            d.hl.FillColor = col
+            d.hl.OutlineColor = col
+
+            local scaleFactor = math.clamp(1 - (dist / distLims.far), 0.3, 1)
+            local newSize = minSize:Lerp(maxSize, scaleFactor)
+            d.bb.Size = UDim2.new(0, newSize.X, 0, newSize.Y)
+
+            local lines = {}
+            table.insert(lines, math.floor(dist) .. " studs")
+            table.insert(lines, vis and "VISIBLE" or "NON VISIBLE")
+
+            local bot = mdl:FindFirstChild("Default") ~= nil
+            if bot then table.insert(lines, "BOT") end
+
+            d.lbl.Text = table.concat(lines, "\n")
+            d.lbl.TextColor3 = col
+        end
+    end
+end)
+
+task.spawn(function()
+    while true do
+        if onOff then
+            scan()
+        end
+        task.wait(scanDelay)
+    end
+end)
+
+input.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+
+    if inp.KeyCode == toggleKey then
+        onOff = not onOff
+        if not onOff then
+            nuke()
+        end
+    elseif inp.KeyCode == panicKey then
+        onOff = false
+        nuke()
+    end
+end)
+
+print("SugmaHacks Script Loaded")
