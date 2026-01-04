@@ -86,7 +86,7 @@ local function makeESP(mdl)
     bb.Size = UDim2.new(0, maxSize.X, 0, maxSize.Y)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 0.5, 0)
     bb.AlwaysOnTop = true
-    bb.Adornee = Root
+    bb.Adornee = Torso
     bb.Parent = mdl
 
     local lbl = Instance.new("TextLabel")
